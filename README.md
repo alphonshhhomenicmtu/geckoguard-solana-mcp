@@ -3,6 +3,7 @@
 **Grounded Pre-Trade Risk and Rug-Guardrail MCP Server + Trading-Desk Console for Solana Agents**
 
 - **Live Web Console**: https://alphonshhhomenicmtu.github.io/geckoguard-solana-mcp/
+- **Demo Video (1080p)**: https://www.youtube.com/watch?v=RlZ3XNbAcB0
 - **Repository**: https://github.com/alphonshhhomenicmtu/geckoguard-solana-mcp
 - **Data Attribution**: [Data provided by CoinGecko](https://www.coingecko.com/)
 
