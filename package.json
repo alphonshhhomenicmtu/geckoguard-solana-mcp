@@ -1,0 +1,46 @@
+{
+  "name": "geckoguard-solana-mcp",
+  "version": "1.0.0",
+  "description": "Grounded pre-trade risk and rug-guardrail MCP server and trading-desk console for Solana agents, powered by CoinGecko and GeckoTerminal data.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/alphonshhhomenicmtu/geckoguard-solana-mcp.git"
+  },
+  "homepage": "https://alphonshhhomenicmtu.github.io/geckoguard-solana-mcp/",
+  "bin": {
+    "geckoguard-mcp": "./dist/mcp-server.js",
+    "geckoguard": "./dist/cli.js"
+  },
+  "scripts": {
+    "build:server": "tsc -p tsconfig.json",
+    "build:web": "vite build",
+    "build": "npm run build:server && npm run build:web",
+    "dev:web": "vite",
+    "mcp": "tsx src/mcp-server.ts",
+    "audit": "tsx src/cli.ts",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.web.json"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.1",
+    "@solana/web3.js": "^1.98.2",
+    "buffer": "^6.0.3",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.21",
+    "@types/react": "^19.1.4",
+    "@types/react-dom": "^19.1.4",
+    "@vitejs/plugin-react": "^4.4.1",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vitest": "^3.1.4"
+  }
+}

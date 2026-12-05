@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "geckoguard-solana": {
+      "command": "npx",
+      "args": ["-y", "tsx", "./src/mcp-server.ts"],
+      "env": {
+        "COINGECKO_API_TIER": "public",
+        "COINGECKO_API_KEY": "${COINGECKO_API_KEY}"
+      }
+    }
+  }
+}
