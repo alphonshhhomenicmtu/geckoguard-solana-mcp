@@ -349,6 +349,8 @@ function evaluateSharedMarketChecks(
   return { topPool, topPoolReserveUsd, totalReserveUsd, volumeToLiquidityRatio };
 }
 
+export const MAX_FUTURE_QUOTE_SKEW_SECONDS = 5;
+
 /**
  * Tool 1: Verify a proposed Solana swap quote against CoinGecko fair price and live pool depth.
  */
@@ -366,15 +368,33 @@ export function verifySwapQuote(
   const passedChecks: string[] = [];
 
   const evaluatedAtIso = new Date(nowMs).toISOString();
-  const referenceFairPriceUsd = snapshot.coingeckoFairPriceUsd ?? snapshot.dexVwapPriceUsd ?? null;
-  const referenceFairPriceSource: "coingecko-spot" | "dex-vwap" | "none" =
-    snapshot.coingeckoFairPriceUsd !== null
+  const mintMismatch = snapshot.mint !== mint;
+
+  if (mintMismatch) {
+    triggers.push({
+      code: "FAIL_CLOSED_DENY",
+      severity: "BLOCK",
+      title: "Snapshot Mint Mismatch (Fail-Closed)",
+      detail: `Market snapshot mint (${snapshot.mint}) does not match requested trade mint (${mint}). Guardrail refuses cross-mint price substitution.`,
+      observedValue: snapshot.mint,
+      thresholdValue: mint,
+      scoreImpact: 65,
+      citationIds: [],
+    });
+  }
+
+  const referenceFairPriceUsd = mintMismatch
+    ? null
+    : snapshot.coingeckoFairPriceUsd ?? snapshot.dexVwapPriceUsd ?? null;
+  const referenceFairPriceSource: "coingecko-spot" | "dex-vwap" | "none" = mintMismatch
+    ? "none"
+    : snapshot.coingeckoFairPriceUsd !== null
       ? "coingecko-spot"
       : snapshot.dexVwapPriceUsd !== null
         ? "dex-vwap"
         : "none";
 
-  // Quote staleness check
+  // Quote staleness & future-clock-skew check
   if (input.quoteTimestampIso) {
     const quoteMs = Date.parse(input.quoteTimestampIso);
     if (!Number.isFinite(quoteMs)) {
@@ -401,6 +421,17 @@ export function verifySwapQuote(
           scoreImpact: 40,
           citationIds: [],
         });
+      } else if (ageSeconds < -MAX_FUTURE_QUOTE_SKEW_SECONDS) {
+        triggers.push({
+          code: "STALE_QUOTE_BLOCKED",
+          severity: "BLOCK",
+          title: "Future-Dated Swap Quote Rejected",
+          detail: "Proposed quote timestamp is ahead of current UTC time beyond clock-skew tolerance; fail-closed policy blocks execution.",
+          observedValue: `${round2(Math.abs(ageSeconds))}s in future`,
+          thresholdValue: `<= ${MAX_FUTURE_QUOTE_SKEW_SECONDS}s future skew`,
+          scoreImpact: 40,
+          citationIds: [],
+        });
       } else {
         passedChecks.push(`Quote freshness (${Math.max(0, round2(ageSeconds))}s) within ${policy.maxQuoteAgeSeconds}s limit.`);
       }
@@ -413,7 +444,7 @@ export function verifySwapQuote(
   const priceCites = getCitationIds(snapshot, referenceFairPriceSource === "coingecko-spot" ? "spot" : "onchain");
 
   if (referenceFairPriceUsd === null) {
-    if (policy.failClosedOnMissingPrice) {
+    if (policy.failClosedOnMissingPrice && !mintMismatch) {
       triggers.push({
         code: "FAIL_CLOSED_DENY",
         severity: "BLOCK",
@@ -463,7 +494,14 @@ export function verifySwapQuote(
     }
   }
 
-  const shared = evaluateSharedMarketChecks(snapshot, policy, nowMs, triggers, passedChecks);
+  const shared = mintMismatch
+    ? {
+        topPool: null,
+        topPoolReserveUsd: null,
+        totalReserveUsd: null,
+        volumeToLiquidityRatio: null,
+      }
+    : evaluateSharedMarketChecks(snapshot, policy, nowMs, triggers, passedChecks);
 
   // Trade size vs top pool liquidity & constant-product price impact
   const bestReserve = shared.topPoolReserveUsd ?? shared.totalReserveUsd ?? 0;
@@ -863,11 +901,13 @@ export function buildDevnetAttestationMemo(
   const mint = assertValidSolanaAddress(report.mint);
   const validatedSigner = signerPubkey ? assertValidSolanaAddress(signerPubkey, "signerPubkey") : null;
 
+  const cleanSymbol = report.symbol.replace(/[\x00-\x1f\x7f]/g, "").trim().slice(0, 12) || "TOKEN";
+
   const compactPayload = {
     app: "geckoguard",
     v: 1,
     mint,
-    sym: report.symbol.slice(0, 12),
+    sym: cleanSymbol,
     verdict: report.verdict,
     risk: report.riskScore,
     divBps: report.divergenceBps,
@@ -896,5 +936,52 @@ export function buildDevnetAttestationMemo(
     explorerUrlTemplate: "https://explorer.solana.com/tx/{SIGNATURE}?cluster=devnet",
     generatedAtIso: new Date().toISOString(),
     attribution: COINGECKO_ATTRIBUTION,
+  };
+}
+
+/**
+ * Independently recomputes the canonical SHA-256 digest of a RiskAuditReport to detect
+ * any post-evaluation tampering (e.g., mutating quotedPriceUsd, verdict, or citation hashes).
+ */
+export function verifyReportIntegrity(report: RiskAuditReport): {
+  valid: boolean;
+  expectedHash: string;
+  actualHash: string;
+} {
+  const coreDigestPayload =
+    report.mode === "swap-verification"
+      ? {
+          schemaVersion: report.schemaVersion,
+          mode: report.mode,
+          mint: report.mint,
+          verdict: report.verdict,
+          riskScore: report.riskScore,
+          quotedPriceUsd: report.quotedPriceUsd,
+          tradeSizeUsd: report.tradeSizeUsd,
+          referenceFairPriceUsd: report.referenceFairPriceUsd,
+          divergenceBps: report.divergenceBps,
+          estimatedPriceImpactBps: report.estimatedPriceImpactBps,
+          triggerCodes: report.triggers.map((t) => t.code),
+          citationHashes: report.citations.map((c) => c.payloadSha256),
+          evaluatedAtIso: report.evaluatedAtIso,
+        }
+      : {
+          schemaVersion: report.schemaVersion,
+          mode: report.mode,
+          mint: report.mint,
+          verdict: report.verdict,
+          riskScore: report.riskScore,
+          referenceFairPriceUsd: report.referenceFairPriceUsd,
+          topPoolReserveUsd: report.topPoolReserveUsd,
+          triggerCodes: report.triggers.map((t) => t.code),
+          citationHashes: report.citations.map((c) => c.payloadSha256),
+          evaluatedAtIso: report.evaluatedAtIso,
+        };
+
+  const expectedHash = hashCanonicalJson(coreDigestPayload);
+  return {
+    valid: expectedHash === report.reportHashSha256,
+    expectedHash,
+    actualHash: report.reportHashSha256,
   };
 }

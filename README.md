@@ -148,9 +148,15 @@ Set `COINGECKO_API_TIER=pro` and export `COINGECKO_API_KEY` in your shell enviro
 
 ## Verification & Security
 
-- **Automated Test Suite**: `npm test` executes **76 Vitest unit, integration, adversarial, CLI, and live in-memory MCP JSON-RPC tests** (`100% PASS`).
+- **Automated Test Suite**: `npm test` executes **80 Vitest unit, integration, adversarial, CLI, and live in-memory MCP JSON-RPC tests** (`100% PASS`).
 - **Type Safety**: `npm run typecheck` checks both Node MCP server (`tsconfig.json`) and browser bundle (`tsconfig.web.json`) under `strict: true`.
 - **Zero Leaked Secrets**: Verified with `gitleaks detect --source . --no-git --redact` (`0 leaks`), runtime secret redaction on all error paths, and credential-stripping URL sanitization on every citation receipt.
+
+### 60-Second Judge Verification
+
+1. **Live Guardrail & Adversarial Drills:** Open the [Live Web Console](https://alphonshhhomenicmtu.github.io/geckoguard-solana-mcp/) (zero API key required), verify the live `JUP` `ALLOW` verdict, then trigger **Exploit: Spoofed Quote (+11.4%)** and **Exploit: Thin-Pool Rug Mint** to see fail-closed `DENY` rule triggers.
+2. **One-Click SHA-256 Tamper Proof:** Open the **Citations & MCP JSON** tab, click **Verify SHA-256** (`VERIFIED`), then click **Simulate +$0.01 Tamper** to observe deterministic cryptographic mismatch detection.
+3. **Solana Devnet SPL Memo v2 & MCP Server:** Open **Solana Devnet Attestation** to inspect the `<= 566`-byte SPL Memo v2 payload targeting [`MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`](https://explorer.solana.com/address/MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr?cluster=devnet), or run `npm test` locally (`80/80` passing, including live in-memory MCP JSON-RPC tool invocation).
 
 ---
 

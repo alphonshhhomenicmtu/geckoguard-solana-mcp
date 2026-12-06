@@ -23,6 +23,7 @@ import {
   checkPoolLiquidityDepth,
   compareDexVsFairPrice,
   DEFAULT_RISK_POLICY,
+  verifyReportIntegrity,
   verifySwapQuote,
 } from "@core/risk-engine.js";
 import type {
@@ -164,6 +165,12 @@ export default function App() {
   const [walletNotice, setWalletNotice] = useState<string | null>(null);
   const [txPending, setTxPending] = useState(false);
   const [txResult, setTxResult] = useState<{ signature: string; explorerUrl: string } | null>(null);
+  const [integrityCheck, setIntegrityCheck] = useState<{
+    mode: "clean" | "tampered";
+    valid: boolean;
+    expectedHash: string;
+    actualHash: string;
+  } | null>(null);
 
   const availableWallets = useMemo(() => detectAvailableWallets(), []);
   const clientRef = useRef<CoinGeckoSolanaClient | null>(null);
@@ -212,6 +219,7 @@ export default function App() {
       setDepthReport(liquidity);
       setFairReport(comparison);
       setTxResult(null);
+      setIntegrityCheck(null);
     },
     [],
   );
@@ -1096,9 +1104,69 @@ export default function App() {
               {activeTab === "citations" && (
                 <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
                   <div>
-                    <h3 className="section-title">
-                      Verifiable CoinGecko &amp; GeckoTerminal Citation Receipts ({report.citations.length})
-                    </h3>
+                    <div className="trigger-head" style={{ marginBottom: "10px" }}>
+                      <h3 className="section-title" style={{ margin: 0 }}>
+                        Verifiable CoinGecko &amp; GeckoTerminal Citation Receipts ({report.citations.length})
+                      </h3>
+                      <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          className="btn btn-xs btn-ghost"
+                          onClick={() => {
+                            const res = verifyReportIntegrity(report);
+                            setIntegrityCheck({ mode: "clean", ...res });
+                          }}
+                        >
+                          <ShieldCheck size={12} />
+                          Verify SHA-256
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-xs btn-ghost"
+                          style={{ color: "#fda4af", borderColor: "rgba(244,63,94,0.35)" }}
+                          onClick={() => {
+                            const tampered: RiskAuditReport = {
+                              ...report,
+                              quotedPriceUsd: (report.quotedPriceUsd ?? 0) + 0.01,
+                            };
+                            const res = verifyReportIntegrity(tampered);
+                            setIntegrityCheck({ mode: "tampered", ...res });
+                          }}
+                        >
+                          <AlertTriangle size={12} />
+                          Simulate +$0.01 Tamper
+                        </button>
+                      </div>
+                    </div>
+                    {integrityCheck && (
+                      <div
+                        className={`alert-banner ${integrityCheck.valid ? "success" : "error"}`}
+                        style={{ marginBottom: "12px" }}
+                      >
+                        <span>
+                          {integrityCheck.valid ? (
+                            <>
+                              <strong>VERIFIED:</strong> Recomputed canonical SHA-256 (
+                              <code>{integrityCheck.expectedHash.slice(0, 16)}...</code>) matches receipt bit-for-bit.
+                            </>
+                          ) : (
+                            <>
+                              <strong>TAMPER DETECTED (+$0.01 mutation):</strong> Expected{" "}
+                              <code>{integrityCheck.actualHash.slice(0, 14)}...</code> vs recomputed{" "}
+                              <code>{integrityCheck.expectedHash.slice(0, 14)}...</code> — cryptographic binding failed
+                              deterministically.
+                            </>
+                          )}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-xs btn-ghost"
+                          onClick={() => setIntegrityCheck(null)}
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    )}
                     <div className="data-table-wrap">
                       <table className="data-table">
                         <thead>
@@ -1168,7 +1236,15 @@ export default function App() {
                     <p className="trigger-detail">
                       Anchors the deterministic SHA-256 digest of this guardrail verdict and all CoinGecko citation
                       hashes directly onto Solana Devnet via the canonical SPL Memo v2 program (
-                      <code>{attestationMemo.memoProgramId}</code>).
+                      <a
+                        href={`https://explorer.solana.com/address/${attestationMemo.memoProgramId}?cluster=devnet`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        <code>{attestationMemo.memoProgramId}</code>{" "}
+                        <ExternalLink size={11} style={{ verticalAlign: "middle" }} />
+                      </a>
+                      ).
                     </p>
                     <div className="code-panel">
                       <div className="code-head">

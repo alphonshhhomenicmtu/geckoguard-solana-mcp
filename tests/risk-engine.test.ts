@@ -11,6 +11,7 @@ import {
   estimateConstantProductImpactBps,
   loadPolicyFromEnv,
   SOLANA_MEMO_V2_PROGRAM_ID,
+  verifyReportIntegrity,
   verifySwapQuote,
 } from "../src/risk-engine.js";
 import type { TokenMarketSnapshot } from "../src/types.js";
@@ -185,6 +186,74 @@ describe("verifySwapQuote pre-trade guardrails", () => {
 
     expect(report.verdict).toBe("DENY");
     expect(report.triggers.map((t) => t.code)).toContain("STALE_QUOTE_BLOCKED");
+  });
+
+  it("blocks future-dated quote timestamps beyond 5s clock-skew tolerance while allowing <=5s skew", () => {
+    const sol = getOfflineFixtureSnapshot(KNOWN_MINTS.SOL)!;
+    const futureReport = verifySwapQuote(
+      sol,
+      {
+        mint: KNOWN_MINTS.SOL,
+        quotedPriceUsd: sol.coingeckoFairPriceUsd!,
+        tradeSizeUsd: 5_000,
+        quoteTimestampIso: new Date(FIXED_NOW + 60_000).toISOString(),
+      },
+      DEFAULT_RISK_POLICY,
+      FIXED_NOW,
+    );
+    expect(futureReport.verdict).toBe("DENY");
+    expect(futureReport.triggers.map((t) => t.code)).toContain("STALE_QUOTE_BLOCKED");
+
+    const slightSkewReport = verifySwapQuote(
+      sol,
+      {
+        mint: KNOWN_MINTS.SOL,
+        quotedPriceUsd: sol.coingeckoFairPriceUsd!,
+        tradeSizeUsd: 5_000,
+        quoteTimestampIso: new Date(FIXED_NOW + 3_000).toISOString(),
+      },
+      DEFAULT_RISK_POLICY,
+      FIXED_NOW,
+    );
+    expect(slightSkewReport.verdict).toBe("ALLOW");
+  });
+
+  it("fails closed with FAIL_CLOSED_DENY when snapshot mint does not match trade intent mint", () => {
+    const sol = getOfflineFixtureSnapshot(KNOWN_MINTS.SOL)!;
+    const report = verifySwapQuote(
+      sol,
+      {
+        mint: KNOWN_MINTS.JUP,
+        quotedPriceUsd: sol.coingeckoFairPriceUsd!,
+        tradeSizeUsd: 1_000,
+      },
+      DEFAULT_RISK_POLICY,
+      FIXED_NOW,
+    );
+    expect(report.verdict).toBe("DENY");
+    expect(report.triggers.map((t) => t.code)).toContain("FAIL_CLOSED_DENY");
+    expect(report.referenceFairPriceSource).toBe("none");
+  });
+
+  it("verifies canonical report SHA-256 integrity and detects +$0.01 or forged ALLOW tampering", () => {
+    const jup = getOfflineFixtureSnapshot(KNOWN_MINTS.JUP)!;
+    const swapReport = verifySwapQuote(
+      jup,
+      { mint: KNOWN_MINTS.JUP, quotedPriceUsd: jup.coingeckoFairPriceUsd! * 1.12, tradeSizeUsd: 5_000 },
+      DEFAULT_RISK_POLICY,
+      FIXED_NOW,
+    );
+    expect(verifyReportIntegrity(swapReport).valid).toBe(true);
+
+    const priceTampered = { ...swapReport, quotedPriceUsd: (swapReport.quotedPriceUsd ?? 0) + 0.01 };
+    expect(verifyReportIntegrity(priceTampered).valid).toBe(false);
+
+    const forgedAllow = { ...swapReport, verdict: "ALLOW" as const };
+    expect(verifyReportIntegrity(forgedAllow).valid).toBe(false);
+
+    const tokenAudit = auditTokenRisk(jup, DEFAULT_RISK_POLICY, FIXED_NOW);
+    expect(verifyReportIntegrity(tokenAudit).valid).toBe(true);
+    expect(verifyReportIntegrity({ ...tokenAudit, riskScore: 99 }).valid).toBe(false);
   });
 
   it("blocks unparseable quote timestamps fail-closed", () => {

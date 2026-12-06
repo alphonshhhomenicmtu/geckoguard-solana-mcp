@@ -112,6 +112,15 @@ describe("Adversarial boundary & attack-vector tests", () => {
     expect(JSON.parse(memo.memoText).sym.length).toBeLessThanOrEqual(12);
   });
 
+  it("strips ASCII control characters from token symbols in Devnet Memo payloads", () => {
+    const jup = structuredClone(getOfflineFixtureSnapshot(KNOWN_MINTS.JUP)!);
+    jup.symbol = "JUP\r\n\tBAD";
+    const audit = auditTokenRisk(jup, DEFAULT_RISK_POLICY, FIXED_NOW);
+    const memo = buildDevnetAttestationMemo(audit);
+    expect(memo.memoText).not.toMatch(/[\x00-\x1f\x7f]/);
+    expect(memo.withinLimit).toBe(true);
+  });
+
   it("rejects invalid signerPubkey in buildDevnetAttestationMemo", () => {
     const jup = getOfflineFixtureSnapshot(KNOWN_MINTS.JUP)!;
     const audit = auditTokenRisk(jup, DEFAULT_RISK_POLICY, FIXED_NOW);
