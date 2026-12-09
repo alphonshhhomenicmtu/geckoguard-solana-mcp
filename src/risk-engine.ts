@@ -327,22 +327,38 @@ function evaluateSharedMarketChecks(
   }
 
   // 7. Cross-venue DEX vs CoinGecko fair price dispersion
+  // Guard against false-positive cross-vintage dispersion when live CoinGecko spot
+  // is paired with an older offline-fixture pool liquidity fallback during a public 429.
+  const spotIsLive = snapshot.citations.some(
+    (c) => c.fieldsUsed.includes("coingeckoFairPriceUsd") && c.origin !== "offline-fixture",
+  );
+  const poolsAreFallback = snapshot.citations.some(
+    (c) => c.fieldsUsed.includes("topPools") && c.origin === "offline-fixture",
+  );
+  const mixedSpotAndFallbackPools = spotIsLive && poolsAreFallback;
+
   if (snapshot.coingeckoFairPriceUsd !== null && snapshot.dexVwapPriceUsd !== null) {
-    const vwapSpread = Math.abs(
-      computeDivergenceBps(snapshot.dexVwapPriceUsd, snapshot.coingeckoFairPriceUsd),
-    );
-    if (vwapSpread > policy.maxDivergenceWarnBps) {
-      triggers.push({
-        code: "POOL_DISPERSION_WARNING",
-        severity: "WARN",
-        title: "DEX VWAP Diverges From CoinGecko Fair Price",
-        detail:
-          "Aggregate Solana DEX pool VWAP is trading away from CoinGecko global spot price, signaling stale liquidity or venue dislocation.",
-        observedValue: `${vwapSpread} bps`,
-        thresholdValue: `<= ${policy.maxDivergenceWarnBps} bps`,
-        scoreImpact: 15,
-        citationIds: [...spotCites, ...onchainCites],
-      });
+    if (mixedSpotAndFallbackPools) {
+      passedChecks.push(
+        "Cross-venue DEX-vs-CoinGecko dispersion skipped: live CoinGecko spot paired with fallback pool liquidity snapshot.",
+      );
+    } else {
+      const vwapSpread = Math.abs(
+        computeDivergenceBps(snapshot.dexVwapPriceUsd, snapshot.coingeckoFairPriceUsd),
+      );
+      if (vwapSpread > policy.maxDivergenceWarnBps) {
+        triggers.push({
+          code: "POOL_DISPERSION_WARNING",
+          severity: "WARN",
+          title: "DEX VWAP Diverges From CoinGecko Fair Price",
+          detail:
+            "Aggregate Solana DEX pool VWAP is trading away from CoinGecko global spot price, signaling stale liquidity or venue dislocation.",
+          observedValue: `${vwapSpread} bps`,
+          thresholdValue: `<= ${policy.maxDivergenceWarnBps} bps`,
+          scoreImpact: 15,
+          citationIds: [...spotCites, ...onchainCites],
+        });
+      }
     }
   }
 

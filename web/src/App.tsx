@@ -187,8 +187,8 @@ export default function App() {
         allowFixtureFallback: true,
         includeExtendedInfo: tier === "pro",
         timeoutMs: 7500,
-        maxRetries: 1,
-        baseBackoffMs: 350,
+        maxRetries: 0,
+        baseBackoffMs: 1200,
       });
     }
     return clientRef.current;
@@ -1153,7 +1153,7 @@ export default function App() {
                             <>
                               <strong>TAMPER DETECTED (+$0.01 mutation):</strong> Expected{" "}
                               <code>{integrityCheck.actualHash.slice(0, 14)}...</code> vs recomputed{" "}
-                              <code>{integrityCheck.expectedHash.slice(0, 14)}...</code> — cryptographic binding failed
+                              <code>{integrityCheck.expectedHash.slice(0, 14)}...</code>; cryptographic binding failed
                               deterministically.
                             </>
                           )}

@@ -73,7 +73,8 @@ a:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 12px 16px;
   padding: 14px 18px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -85,6 +86,7 @@ a:hover {
   display: flex;
   align-items: center;
   gap: 14px;
+  min-width: 0;
 }
 
 .brand-mark {
@@ -107,6 +109,7 @@ a:hover {
   letter-spacing: 0.02em;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -1005,6 +1008,22 @@ a:hover {
 @media (max-width: 680px) {
   .app-shell {
     padding: 12px 14px 36px;
+  }
+  .topbar {
+    padding: 12px 14px;
+  }
+  .topbar-actions {
+    width: 100%;
+  }
+  .tab-bar {
+    padding: 0 10px;
+  }
+  .tab-list {
+    flex-wrap: wrap;
+  }
+  .tab-btn {
+    padding: 10px 10px;
+    font-size: 12px;
   }
   .ticket-grid,
   .kpi-grid,

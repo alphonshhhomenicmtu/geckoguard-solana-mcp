@@ -450,4 +450,42 @@ describe("auditTokenRisk, checkPoolLiquidityDepth, compareDexVsFairPrice & build
     expect(policy.minPoolLiquidityBlockUsd).toBe(50_000);
     expect(policy.maxDivergenceWarnBps).toBe(DEFAULT_RISK_POLICY.maxDivergenceWarnBps);
   });
+
+  it("skips false-positive cross-vintage POOL_DISPERSION_WARNING when live CoinGecko spot merges with offline-fixture pools", () => {
+    const mixed = structuredClone(getOfflineFixtureSnapshot(KNOWN_MINTS.JUP)!);
+    // Simulate live spot (+5.5% above older fixture pool prices) while pools fell back to offline-fixture on HTTP 429
+    mixed.coingeckoFairPriceUsd = Number((mixed.dexVwapPriceUsd! * 1.055).toFixed(6));
+    mixed.citations = [
+      {
+        ...mixed.citations[0],
+        origin: "live-coingecko-public",
+        fieldsUsed: ["coingeckoFairPriceUsd"],
+      },
+      {
+        ...mixed.citations[1],
+        origin: "offline-fixture",
+        fieldsUsed: ["topPools", "dexTopPoolPriceUsd"],
+      },
+    ];
+    const report = verifySwapQuote(
+      mixed,
+      { mint: KNOWN_MINTS.JUP, quotedPriceUsd: mixed.coingeckoFairPriceUsd, tradeSizeUsd: 5_000 },
+      DEFAULT_RISK_POLICY,
+      FIXED_NOW,
+    );
+    expect(report.triggers.map((t) => t.code)).not.toContain("POOL_DISPERSION_WARNING");
+    expect(report.verdict).toBe("ALLOW");
+
+    // When BOTH spot and pools are live with a real 5.5% dislocation, POOL_DISPERSION_WARNING MUST still fire
+    const bothLive = structuredClone(mixed);
+    bothLive.citations[1].origin = "live-geckoterminal";
+    const dislocatedReport = verifySwapQuote(
+      bothLive,
+      { mint: KNOWN_MINTS.JUP, quotedPriceUsd: bothLive.coingeckoFairPriceUsd!, tradeSizeUsd: 5_000 },
+      DEFAULT_RISK_POLICY,
+      FIXED_NOW,
+    );
+    expect(dislocatedReport.triggers.map((t) => t.code)).toContain("POOL_DISPERSION_WARNING");
+    expect(dislocatedReport.verdict).toBe("WARN");
+  });
 });
